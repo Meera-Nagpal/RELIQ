@@ -3,11 +3,14 @@
    Precision Instrumentation • KPI Telemetry • Gate Verdict
    ============================================================ */
 
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { EvaluationRun, Project } from '../../domain/types';
 import { useRouter } from '../../router/useRouter';
-import { ComparisonReportModal } from '../components/ComparisonReportModal';
 import { HistoricalTrendChart, LatencyPercentilesChart } from '../components/MetricCharts';
+
+const ComparisonReportModal = lazy(() =>
+  import('../components/ComparisonReportModal').then((m) => ({ default: m.ComparisonReportModal }))
+);
 
 interface DashboardViewProps {
   project: Project;
@@ -610,10 +613,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Comparison Modal */}
       {isReportModalOpen && latestRun.comparisonReport && (
-        <ComparisonReportModal
-          report={latestRun.comparisonReport}
-          onClose={() => setIsReportModalOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <ComparisonReportModal
+            report={
+              latestRun.comparisonReport.caseResults?.length
+                ? latestRun.comparisonReport
+                : { ...latestRun.comparisonReport, caseResults: latestRun.caseResults || [] }
+            }
+            onClose={() => setIsReportModalOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

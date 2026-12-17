@@ -9,7 +9,7 @@
      Evaluations, Regressions, and Settings.
    ============================================================ */
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   Dataset,
   EvaluationRun,
@@ -23,17 +23,63 @@ import { apiRepository as repository } from '../services/apiRepository';
 import { AppHeader } from './components/AppHeader';
 import { AppNav } from './components/AppNav';
 import { ErrorBoundary } from './components/ErrorBoundary';
-
-// Views
 import { DashboardView } from './views/DashboardView';
-import { DatasetsView } from './views/DatasetsView';
-import { EvaluationsView } from './views/EvaluationsView';
-import { HistoryView } from './views/HistoryView';
-import { JudgesView } from './views/JudgesView';
-import { ModelsView } from './views/ModelsView';
-import { ProjectsView } from './views/ProjectsView';
-import { RegressionsView } from './views/RegressionsView';
-import { SettingsView } from './views/SettingsView';
+
+// Secondary workspace views (lazy-loaded so Dashboard opens immediately)
+const DatasetsView = lazy(() =>
+  import('./views/DatasetsView').then((m) => ({ default: m.DatasetsView }))
+);
+const EvaluationsView = lazy(() =>
+  import('./views/EvaluationsView').then((m) => ({ default: m.EvaluationsView }))
+);
+const HistoryView = lazy(() =>
+  import('./views/HistoryView').then((m) => ({ default: m.HistoryView }))
+);
+const JudgesView = lazy(() =>
+  import('./views/JudgesView').then((m) => ({ default: m.JudgesView }))
+);
+const ModelsView = lazy(() =>
+  import('./views/ModelsView').then((m) => ({ default: m.ModelsView }))
+);
+const ProjectsView = lazy(() =>
+  import('./views/ProjectsView').then((m) => ({ default: m.ProjectsView }))
+);
+const RegressionsView = lazy(() =>
+  import('./views/RegressionsView').then((m) => ({ default: m.RegressionsView }))
+);
+const SettingsView = lazy(() =>
+  import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+
+const ViewLoadingFallback: React.FC = () => (
+  <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', width: '100%', maxWidth: '1400px', margin: '0 auto' }}>
+    <div style={{ display: 'flex', gap: '1rem', width: '100%' }}>
+      <div style={{ flex: 1, height: '130px', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.05)' }} />
+      <div style={{ flex: 1, height: '130px', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.05)' }} />
+      <div style={{ flex: 1, height: '130px', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.05)' }} />
+    </div>
+    <div style={{ height: '380px', background: 'rgba(255, 255, 255, 0.02)', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.04)' }} />
+  </div>
+);
+
+const FALLBACK_DEFAULT_PROJECT: Project = {
+  id: 'proj-checkout-agent',
+  name: 'Checkout Agent',
+  description: 'Production checkout & tool-calling reliability workspace',
+  defaultDatasetId: 'ds-checkout-golden',
+  baselineVersionId: 'ver-v1-4',
+  candidateVersionId: 'ver-v1-5',
+  regressionSettings: {
+    minAccuracyPercent: 95.0,
+    maxAccuracyDegradationPercent: 2.0,
+    maxLatencyIncreasePercent: 20.0,
+    maxFailureRatePercent: 5.0,
+    minEvaluationCoveragePercent: 80.0,
+    minimumEvaluatedCases: 100,
+  },
+  createdAt: '2026-08-15T10:00:00.000Z',
+  updatedAt: '2026-09-04T18:22:15.000Z',
+};
 
 export const ReliqApp: React.FC = () => {
   const { appView, subId, navigate, navigateToResource } = useRouter();
@@ -81,24 +127,71 @@ export const ReliqApp: React.FC = () => {
 
   const [isLoading, setIsLoading] = useState(() => {
     try {
-      return !localStorage.getItem('reliq_cache_projects');
+      const c = localStorage.getItem('reliq_cache_projects');
+      if (!c) return true;
+      const parsed = JSON.parse(c);
+      return !Array.isArray(parsed) || parsed.length === 0;
     } catch { return true; }
   });
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [isSyncingBackend, setIsSyncingBackend] = useState<boolean>(false);
+  const [isUsingReferenceFallback, setIsUsingReferenceFallback] = useState<boolean>(false);
+  const liveDataLoadedRef = useRef<boolean>(false);
+
+  const applyReferenceFallback = async () => {
+    if (liveDataLoadedRef.current) return;
+    setIsUsingReferenceFallback(true);
+    setProjects((prev) => (prev.length > 0 ? prev : [FALLBACK_DEFAULT_PROJECT]));
+    setActiveProjectId((prev) => prev || FALLBACK_DEFAULT_PROJECT.id);
+    setIsLoading(false);
+
+    try {
+      const {
+        SEED_PROJECT,
+        SEED_DATASET,
+        SEED_BASELINE_VERSION,
+        SEED_CANDIDATE_VERSION,
+        SEED_GOLDEN_RUN,
+      } = await import('../data/seedData');
+      if (liveDataLoadedRef.current) return;
+      setProjects((prev) => (prev.length > 0 && prev[0]?.id !== FALLBACK_DEFAULT_PROJECT.id ? prev : [SEED_PROJECT]));
+      setActiveProjectId((prev) => prev || SEED_PROJECT.id);
+      setDatasets((prev) => (prev.length > 0 ? prev : [SEED_DATASET]));
+      setActiveDatasetId((prev) => prev || SEED_DATASET.id);
+      setVersions((prev) => (prev.length > 0 ? prev : [SEED_BASELINE_VERSION, SEED_CANDIDATE_VERSION]));
+      setEvaluationRuns((prev) => (prev.length > 0 ? prev : [SEED_GOLDEN_RUN]));
+      setActiveRunId((prev) => prev || SEED_GOLDEN_RUN.id);
+    } catch {
+      // Keep minimal FALLBACK_DEFAULT_PROJECT rendered
+    }
+  };
 
   // Parallel background sync with storage/database
   const loadData = async () => {
+    let bootTimer: ReturnType<typeof setTimeout> | null = null;
     try {
       setLoadError(null);
+      setIsSyncingBackend(true);
       const storedActiveId = repository.getActiveProjectId();
 
-      // Parallel fetch across all resources (eliminates sequential N+1 network delay)
-      const [projs, dsets, vers, runs] = await Promise.all([
-        repository.getProjects(),
-        repository.getDatasets(storedActiveId || undefined),
-        repository.getVersions(),
-        repository.getEvaluationRuns(storedActiveId || undefined),
-      ]);
+      // Unblock UI within 1.2s if cold-starting or backend is slow/offline
+      if (!liveDataLoadedRef.current) {
+        bootTimer = setTimeout(() => {
+          if (!liveDataLoadedRef.current) {
+            void applyReferenceFallback();
+          }
+        }, 1200);
+      }
+
+      // Critical path for Dashboard: fetch projects & evaluation runs first.
+      // Datasets (metadata-only) & versions start in parallel without blocking Dashboard render.
+      const projectsPromise = repository.getProjects();
+      const initialRunsPromise = repository.getEvaluationRuns(storedActiveId || undefined);
+      const initialDatasetsPromise = repository.getDatasets(storedActiveId || undefined, { includeCases: false });
+      const versionsPromise = repository.getVersions();
+
+      const [projs, initialRuns] = await Promise.all([projectsPromise, initialRunsPromise]);
+      if (bootTimer) clearTimeout(bootTimer);
 
       const validActiveProject = projs.find((p) => p.id === storedActiveId);
       const currentActiveId = validActiveProject ? validActiveProject.id : (projs[0]?.id || '');
@@ -106,34 +199,72 @@ export const ReliqApp: React.FC = () => {
         repository.setActiveProjectId(currentActiveId);
       }
 
+      const runs = currentActiveId && currentActiveId !== storedActiveId
+        ? await repository.getEvaluationRuns(currentActiveId)
+        : initialRuns;
+
+      liveDataLoadedRef.current = true;
+      setIsUsingReferenceFallback(false);
+      setIsSyncingBackend(false);
       setProjects(projs);
       setActiveProjectId(currentActiveId);
-      setDatasets(dsets);
-      const preferredInitialDataset = dsets.find((d) => d.id === 'ds-checkout-golden')
-        || dsets.find((d) => (d.cases?.length || 0) > 0 || (d.caseCount || 0) > 0)
-        || dsets[0];
-      const newActiveDsId = preferredInitialDataset?.id || '';
-      setActiveDatasetId(newActiveDsId);
-      setVersions(vers);
       setEvaluationRuns(runs);
       const newActiveRunId = runs[0]?.id || '';
       setActiveRunId(newActiveRunId);
       setIsLoading(false);
 
-      // Persist warm cache to localStorage for instantaneous next reload
+      const safeSetCache = (key: string, value: unknown) => {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch {}
+      };
+      safeSetCache('reliq_cache_projects', projs);
+      const strippedRuns = runs.map((r) => ({
+        ...r,
+        caseResults: [],
+        ...(r.comparisonReport ? { comparisonReport: { ...r.comparisonReport, caseResults: [] } } : {}),
+      }));
+      safeSetCache('reliq_cache_runs', strippedRuns);
       try {
-        localStorage.setItem('reliq_cache_projects', JSON.stringify(projs));
-        localStorage.setItem('reliq_cache_datasets', JSON.stringify(dsets));
-        localStorage.setItem('reliq_cache_versions', JSON.stringify(vers));
-        const strippedRuns = runs.map((r) => ({ ...r, caseResults: [] }));
-        localStorage.setItem('reliq_cache_runs', JSON.stringify(strippedRuns));
-        if (newActiveDsId) localStorage.setItem('reliq_cache_active_dataset_id', newActiveDsId);
         if (newActiveRunId) localStorage.setItem('reliq_cache_active_run_id', newActiveRunId);
       } catch {}
+
+      // Background hydrate datasets (metadata only) and model versions
+      Promise.all([
+        currentActiveId && currentActiveId !== storedActiveId
+          ? repository.getDatasets(currentActiveId, { includeCases: false })
+          : initialDatasetsPromise,
+        versionsPromise,
+      ])
+        .then(([dsets, vers]) => {
+          setDatasets(dsets);
+          const preferredInitialDataset = dsets.find((d) => d.id === 'ds-checkout-golden')
+            || dsets.find((d) => (d.cases?.length || 0) > 0 || (d.caseCount || 0) > 0)
+            || dsets[0];
+          const newActiveDsId = preferredInitialDataset?.id || '';
+          setActiveDatasetId(newActiveDsId);
+          setVersions(vers);
+
+          const strippedDatasets = dsets.map((d) => ({ ...d, cases: [] }));
+          safeSetCache('reliq_cache_datasets', strippedDatasets);
+          safeSetCache('reliq_cache_versions', vers);
+          try {
+            if (newActiveDsId) localStorage.setItem('reliq_cache_active_dataset_id', newActiveDsId);
+          } catch {}
+        })
+        .catch((bgErr) => {
+          console.warn('Background datasets/versions sync notice:', bgErr);
+        });
     } catch (err: any) {
+      if (bootTimer) clearTimeout(bootTimer);
       console.error('Failed to load RELIQ repository data:', err);
+      setIsSyncingBackend(false);
       setLoadError(err.message || 'Failed to connect to backend service (HTTP 503)');
-      setIsLoading(false);
+      if (!liveDataLoadedRef.current) {
+        void applyReferenceFallback();
+      } else {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -179,9 +310,10 @@ export const ReliqApp: React.FC = () => {
     };
   }, [activeRun?.id, activeRun?.caseResults?.length]);
 
-  // Hydrate active dataset test cases in background without blocking initial render
+  // Hydrate active dataset test cases in background only when viewing Datasets or Evaluations
   useEffect(() => {
-    if (!activeDatasetId) return;
+    const needsDatasetCases = appView === 'datasets' || appView === 'evaluations' || appView === 'new-evaluation';
+    if (!needsDatasetCases || !activeDatasetId) return;
     const current = datasets.find((d) => d.id === activeDatasetId);
     if (!current || (current.cases && current.cases.length > 0)) return;
 
@@ -201,17 +333,19 @@ export const ReliqApp: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeDatasetId, datasets.length]);
+  }, [appView, activeDatasetId, datasets.length]);
 
   // Project Switch
   const handleSelectProject = async (projectId: string) => {
     repository.setActiveProjectId(projectId);
     setActiveProjectId(projectId);
-    const dsets = await repository.getDatasets(projectId);
-    const runs = await repository.getEvaluationRuns(projectId);
+    const [dsets, runs] = await Promise.all([
+      repository.getDatasets(projectId, { includeCases: false }),
+      repository.getEvaluationRuns(projectId),
+    ]);
     setDatasets(dsets);
     const preferredProjectDataset = dsets.find((d) => d.id === 'ds-checkout-golden')
-      || dsets.find((d) => (d.cases?.length || 0) > 0)
+      || dsets.find((d) => (d.cases?.length || 0) > 0 || (d.caseCount || 0) > 0)
       || dsets[0];
     setActiveDatasetId(preferredProjectDataset?.id || '');
     setEvaluationRuns(runs);
@@ -236,13 +370,13 @@ export const ReliqApp: React.FC = () => {
   // Datasets
   const handleSaveDataset = async (dataset: Dataset) => {
     await repository.saveDataset(dataset);
-    const dsets = await repository.getDatasets(activeProjectId);
+    const dsets = await repository.getDatasets(activeProjectId, { includeCases: false });
     setDatasets(dsets);
   };
 
   const handleDeleteDataset = async (datasetId: string) => {
     await repository.deleteDataset(datasetId);
-    const dsets = await repository.getDatasets(activeProjectId);
+    const dsets = await repository.getDatasets(activeProjectId, { includeCases: false });
     setDatasets(dsets);
     if (activeDatasetId === datasetId && dsets[0]) {
       setActiveDatasetId(dsets[0].id);
@@ -453,6 +587,29 @@ export const ReliqApp: React.FC = () => {
 
       {/* Main Workspace Area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
+        {/* Backend Waking / Syncing Banner */}
+        {isSyncingBackend && isUsingReferenceFallback && !loadError && (
+          <div
+            style={{
+              background: 'rgba(59, 130, 246, 0.12)',
+              borderBottom: '1px solid rgba(59, 130, 246, 0.3)',
+              color: '#93C5FD',
+              padding: '0.45rem 1rem',
+              fontSize: '0.78rem',
+              fontFamily: 'monospace',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              zIndex: 9999,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ color: '#60A5FA', fontWeight: 'bold' }}>CONNECTING TO RELIQ ENGINE</span>
+              <span>— Displaying reference workspace while live backend wakes up...</span>
+            </div>
+          </div>
+        )}
+
         {/* Offline / Backend Reconnecting Alert Banner */}
         {loadError && projects.length > 0 && (
           <div
@@ -470,13 +627,13 @@ export const ReliqApp: React.FC = () => {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ color: '#EF4444', fontWeight: 'bold' }}>⚠️ BACKEND DEGRADED (HTTP 503)</span>
-              <span>— Displaying cached repository data. Backend may be waking up from idle.</span>
+              <span style={{ color: '#EF4444', fontWeight: 'bold' }}>⚠️ BACKEND OFFLINE / WAKING UP</span>
+              <span>— Displaying {isUsingReferenceFallback ? 'reference' : 'cached'} workspace data while backend is unreachable.</span>
             </div>
             <button
+              disabled={isSyncingBackend}
               onClick={() => {
-                setIsLoading(true);
-                loadData();
+                void loadData();
               }}
               style={{
                 background: 'rgba(239, 68, 68, 0.25)',
@@ -484,13 +641,13 @@ export const ReliqApp: React.FC = () => {
                 color: '#FFFFFF',
                 padding: '0.2rem 0.6rem',
                 borderRadius: '3px',
-                cursor: 'pointer',
+                cursor: isSyncingBackend ? 'not-allowed' : 'pointer',
                 fontSize: '0.72rem',
                 fontFamily: 'monospace',
                 fontWeight: 600,
               }}
             >
-              Retry Sync
+              {isSyncingBackend ? 'Syncing...' : 'Retry Sync'}
             </button>
           </div>
         )}
@@ -518,6 +675,7 @@ export const ReliqApp: React.FC = () => {
             </div>
           ) : (
           <ErrorBoundary>
+          <Suspense fallback={<ViewLoadingFallback />}>
           {(appView === 'overview' || appView === 'dashboard') && activeProject && (
             <DashboardView
               project={activeProject}
@@ -545,7 +703,7 @@ export const ReliqApp: React.FC = () => {
               onSaveDataset={handleSaveDataset}
               onDeleteDataset={handleDeleteDataset}
               onDatasetImported={async (importedDs) => {
-                const dsets = await repository.getDatasets(activeProjectId);
+                const dsets = await repository.getDatasets(activeProjectId, { includeCases: false });
                 setDatasets(dsets);
                 setActiveDatasetId(importedDs.id);
               }}
@@ -583,7 +741,7 @@ export const ReliqApp: React.FC = () => {
                 setActiveRunId(run.id);
               }}
               onDatasetImported={async (importedDs) => {
-                const dsets = await repository.getDatasets(activeProjectId);
+                const dsets = await repository.getDatasets(activeProjectId, { includeCases: false });
                 setDatasets(dsets);
                 setActiveDatasetId(importedDs.id);
               }}
@@ -649,6 +807,7 @@ export const ReliqApp: React.FC = () => {
               </button>
             </div>
           )}
+          </Suspense>
           </ErrorBoundary>
           )}
         </main>

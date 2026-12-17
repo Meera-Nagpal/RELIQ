@@ -3,6 +3,7 @@ import { useExperienceStore } from '../store/experienceStore';
 import { mapRangeClamped } from '../utils/math';
 import { useRouter } from '../router/useRouter';
 import { useCoreHealth } from '../hooks/useCoreHealth';
+import { preloadReliqWorkspace } from '../App';
 
 /**
  * Hero HUD overlay for State 01 (SYSTEM)
@@ -134,6 +135,8 @@ export function HeroOverlay() {
 
           <button
             onClick={() => navigate('#/app/dashboard')}
+            onMouseEnter={preloadReliqWorkspace}
+            onFocus={preloadReliqWorkspace}
             style={{
               background: 'var(--accent, #ADC0D6)',
               color: '#0A1A35',
@@ -192,6 +195,8 @@ export function HeroOverlay() {
         <div style={{ display: 'flex', gap: '0.8rem' }}>
           <button
             onClick={() => navigate('#/app/dashboard')}
+            onMouseEnter={preloadReliqWorkspace}
+            onFocus={preloadReliqWorkspace}
             style={{
               background: '#151515',
               border: '1px solid #292929',

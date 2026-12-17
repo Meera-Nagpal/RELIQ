@@ -123,7 +123,7 @@ export const EvaluationsView: React.FC<EvaluationsViewProps> = ({
     if (activeDatasetId && dsets.some((d) => d.id === activeDatasetId)) return activeDatasetId;
     const golden = dsets.find((d) => d.id === 'ds-checkout-golden');
     if (golden) return golden.id;
-    const populated = dsets.find((d) => (d.cases?.length || 0) > 0);
+    const populated = dsets.find((d) => (d.cases?.length || 0) > 0 || (d.caseCount || 0) > 0);
     if (populated) return populated.id;
     return dsets[0].id;
   };

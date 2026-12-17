@@ -11,12 +11,17 @@ import React, { Suspense, lazy } from 'react';
 import { useRouter } from './router/useRouter';
 import { PageTransition } from './app/components/PageTransition';
 
-const LandingExperience = lazy(() =>
-  import('./landing/LandingExperience').then((m) => ({ default: m.LandingExperience }))
-);
-const ReliqApp = lazy(() =>
-  import('./app/ReliqApp').then((m) => ({ default: m.ReliqApp }))
-);
+const loadLandingExperience = () =>
+  import('./landing/LandingExperience').then((m) => ({ default: m.LandingExperience }));
+const loadReliqApp = () =>
+  import('./app/ReliqApp').then((m) => ({ default: m.ReliqApp }));
+
+export function preloadReliqWorkspace(): void {
+  void loadReliqApp();
+}
+
+const LandingExperience = lazy(loadLandingExperience);
+const ReliqApp = lazy(loadReliqApp);
 
 const AppFallback: React.FC = () => (
   <div

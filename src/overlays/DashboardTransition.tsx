@@ -3,6 +3,7 @@ import { useExperienceStore } from '../store/experienceStore';
 import { mapRangeClamped } from '../utils/math';
 import { useRouter } from '../router/useRouter';
 import { apiRepository } from '../services/apiRepository';
+import { preloadReliqWorkspace } from '../App';
 import { EvaluationRun, Dataset } from '../domain/types';
 
 interface TestCase {
@@ -117,7 +118,7 @@ export function DashboardTransition() {
     let mounted = true;
     Promise.all([
       apiRepository.getEvaluationRuns().catch(() => []),
-      apiRepository.getDatasets().catch(() => []),
+      apiRepository.getDatasets(undefined, { includeCases: false }).catch(() => []),
     ]).then(([runs, datasets]: [EvaluationRun[], Dataset[]]) => {
       if (!mounted) return;
       if (runs && runs.length > 0) {
@@ -126,9 +127,10 @@ export function DashboardTransition() {
       if (datasets && datasets.length > 0) {
         const storedDatasetId = localStorage.getItem('reliq_active_dataset_id');
         const matched = storedDatasetId ? datasets.find((d) => d.id === storedDatasetId) : null;
-        const target = matched || datasets.find((d) => (d.cases?.length || 0) > 0) || datasets[0];
-        if (target?.cases?.length) {
-          setActiveCaseCount(target.cases.length);
+        const target = matched || datasets.find((d) => (d.caseCount || d.cases?.length || 0) > 0) || datasets[0];
+        const count = target?.caseCount || target?.cases?.length;
+        if (count) {
+          setActiveCaseCount(count);
         }
       }
     });
@@ -298,6 +300,8 @@ export function DashboardTransition() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
             <button
               onClick={() => navigate('#/app/dashboard')}
+              onMouseEnter={preloadReliqWorkspace}
+              onFocus={preloadReliqWorkspace}
               style={{
                 background: 'var(--accent, #ADC0D6)',
                 color: '#0A1A35',
@@ -527,6 +531,8 @@ export function DashboardTransition() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '0.4rem' }}>
                 <button
                   onClick={() => navigate('#/app/dashboard')}
+                  onMouseEnter={preloadReliqWorkspace}
+                  onFocus={preloadReliqWorkspace}
                   style={{
                     background: 'var(--accent, #ADC0D6)',
                     color: '#0A1A35',

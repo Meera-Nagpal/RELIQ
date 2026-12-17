@@ -185,6 +185,12 @@ export function useRouter() {
       return;
     }
 
+    // Open and switch workspace views immediately without a 2.5s blocking overlay
+    if (target.startsWith('#/app') && options?.skipTransition !== false) {
+      if (typeof window !== 'undefined') window.location.hash = target;
+      return;
+    }
+
     triggerGlobalTransition(() => {
       if (typeof window !== 'undefined') {
         window.location.hash = target;
