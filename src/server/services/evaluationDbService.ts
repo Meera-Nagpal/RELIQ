@@ -825,9 +825,13 @@ export class EvaluationDbService {
           const base = parsed || diskMap.get(sRun.id);
           if (base) {
             const isReg = sRun.release_decision === 'BLOCK' || sRun.release_decision === 'REGRESSION_DETECTED';
+            const summaryReport = base.comparisonReport
+              ? { ...base.comparisonReport, caseResults: [] }
+              : base.comparisonReport;
             return {
               ...base,
               caseResults: [], // Omit bulky case results in run list summaries for fast loading
+              ...(summaryReport !== undefined ? { comparisonReport: summaryReport } : {}),
               status: sRun.status || base.status,
               datasetVersion: sRun.dataset_version || base.datasetVersion || '1.0.0',
               datasetSourceType: sRun.dataset_source_type || base.datasetSourceType || 'builtin',
@@ -949,9 +953,6 @@ export class EvaluationDbService {
     for (const dRun of diskRuns) {
       runMap.set(dRun.id, dRun);
     }
-    for (const dRun of diskRuns) {
-      runMap.set(dRun.id, dRun);
-    }
 
     // Override/supplement with SQLite runs
     for (const sRun of dbRuns) {
@@ -964,9 +965,13 @@ export class EvaluationDbService {
       const existing = runMap.get(sRun.id) || parsedJsonRun;
       if (existing) {
         const isReg = sRun.release_decision === 'BLOCK' || sRun.release_decision === 'REGRESSION_DETECTED';
+        const summaryReport = existing.comparisonReport
+          ? { ...existing.comparisonReport, caseResults: [] }
+          : existing.comparisonReport;
         runMap.set(sRun.id, {
           ...existing,
           caseResults: [], // Omit bulky case results in run list summaries for fast loading
+          ...(summaryReport !== undefined ? { comparisonReport: summaryReport } : {}),
           status: sRun.status,
           datasetVersion: sRun.dataset_version || existing.datasetVersion || '1.0.0',
           datasetSourceType: sRun.dataset_source_type || existing.datasetSourceType || 'builtin',

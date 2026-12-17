@@ -23,7 +23,7 @@ export interface StorageRepository {
   deleteProject: (id: string) => Promise<void>;
 
   // Datasets
-  getDatasets: (projectId?: string) => Promise<Dataset[]>;
+  getDatasets: (projectId?: string, options?: { includeCases?: boolean }) => Promise<Dataset[]>;
   getDatasetById: (id: string) => Promise<Dataset | null>;
   saveDataset: (dataset: Dataset) => Promise<void>;
   deleteDataset: (id: string) => Promise<void>;

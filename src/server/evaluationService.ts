@@ -193,6 +193,9 @@ export function getRunsFromDisk(): EvaluationRun[] {
               datasetName: parsed.datasetName || 'Checkout Reliability Suite',
               // Keep caseResults empty in list-level summaries for fast I/O and low memory footprint
               caseResults: [],
+              ...(parsed.comparisonReport
+                ? { comparisonReport: { ...parsed.comparisonReport, caseResults: [] } }
+                : {}),
               regressionDecision: parsed.regressionDecision || {
                 isRegression: isReg,
                 verdict: !hasData ? 'INSUFFICIENT_EVIDENCE' : isReg ? 'REGRESSION_DETECTED' : 'NO_REGRESSION',

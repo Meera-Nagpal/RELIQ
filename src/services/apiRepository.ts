@@ -251,10 +251,18 @@ export class ApiRepository implements StorageRepository {
   }
 
   // ── Datasets ──────────────────────────────────────────────
-  async getDatasets(projectId?: string): Promise<Dataset[]> {
+  async getDatasets(projectId?: string, options?: { includeCases?: boolean }): Promise<Dataset[]> {
+    const includeCases = options?.includeCases ?? true;
     const params = projectId ? { projectId } : undefined;
     const res = await this.client.get<{ datasets: any[] }>('/api/datasets', params);
     const rawDatasets = Array.isArray(res?.datasets) ? res.datasets : [];
+
+    if (!includeCases) {
+      return rawDatasets.map((d) => {
+        const cached = this.casesCache.get(d.id);
+        return mapBackendDataset(d, cached || []);
+      });
+    }
 
     const mapped = await Promise.all(
       rawDatasets.map(async (d) => {
@@ -601,7 +609,8 @@ export class ApiRepository implements StorageRepository {
 
   // ── Evaluation Runs ───────────────────────────────────────
   async getEvaluationRuns(projectId?: string): Promise<EvaluationRun[]> {
-    const res = await this.client.get<{ runs: EvaluationRun[] }>('/api/evaluations/runs');
+    const params = projectId ? { projectId } : undefined;
+    const res = await this.client.get<{ runs: EvaluationRun[] }>('/api/evaluations/runs', params);
     let runs = Array.isArray(res?.runs) ? res.runs : [];
 
     // Ensure execution mode, metrics, and domain defaults

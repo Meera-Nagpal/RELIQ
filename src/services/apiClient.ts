@@ -27,6 +27,8 @@ export class ApiError extends Error {
 
 export interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;
+  timeoutMs?: number;
+  maxRetries?: number;
 }
 
 /**
@@ -158,7 +160,7 @@ export class ApiClient {
   }
 
   async request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-    const { params, headers, ...rest } = options;
+    const { params, headers, timeoutMs = 10000, maxRetries: customMaxRetries, ...rest } = options;
     const url = this.buildUrl(endpoint, params);
     const token = getStoredAuthToken();
 
@@ -175,13 +177,28 @@ export class ApiClient {
     let response: Response;
     try {
       const isIdempotent = !rest.method || rest.method === 'GET' || rest.method === 'HEAD' || rest.method === 'OPTIONS';
+      const retries = customMaxRetries ?? (isIdempotent ? 2 : 1);
       response = await fetchWithRetryTransient(
-        () => fetch(url, { ...rest, headers: mergedHeaders }),
-        isIdempotent ? 4 : 1
+        async () => {
+          if (rest.signal || timeoutMs <= 0 || typeof AbortController === 'undefined') {
+            return fetch(url, { ...rest, headers: mergedHeaders });
+          }
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
+          try {
+            return await fetch(url, { ...rest, headers: mergedHeaders, signal: controller.signal });
+          } finally {
+            clearTimeout(timer);
+          }
+        },
+        retries
       );
     } catch (err: any) {
+      const msg = err?.name === 'AbortError'
+        ? `Request timed out after ${timeoutMs}ms`
+        : (err?.message || 'Network request failed');
       throw new ApiError(
-        `Backend service unreachable (${err.message || 'Network request failed'})`,
+        `Backend service unreachable (${msg})`,
         'NETWORK_ERROR',
         0
       );
@@ -292,15 +309,19 @@ export interface HealthReport {
  * Accurately determines if the service is NOMINAL (200 + connected), DEGRADED (200 + reconnecting),
  * or OFFLINE (502/503/504 or network unreachable).
  */
-export async function checkBackendHealth(baseUrl?: string): Promise<HealthReport> {
+export async function checkBackendHealth(baseUrl?: string, timeoutMs = 5000): Promise<HealthReport> {
   const start = Date.now();
   const base = baseUrl !== undefined ? baseUrl : apiClient.getBaseUrl();
   const healthUrl = base ? `${base.replace(/\/+$/, '')}/api/health` : '/api/health';
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
   try {
     const res = await fetch(healthUrl, {
       method: 'GET',
       headers: { Accept: 'application/json' },
+      ...(controller ? { signal: controller.signal } : {}),
     });
     const latencyMs = Date.now() - start;
 
@@ -331,8 +352,12 @@ export async function checkBackendHealth(baseUrl?: string): Promise<HealthReport
     return {
       status: 'OFFLINE',
       latencyMs: Date.now() - start,
-      error: err?.message || 'Backend service unreachable',
+      error: err?.name === 'AbortError'
+        ? `Health check timed out after ${timeoutMs}ms`
+        : (err?.message || 'Backend service unreachable'),
     };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
